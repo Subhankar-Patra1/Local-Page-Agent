@@ -1,52 +1,39 @@
 import { defineContentScript } from 'wxt/sandbox';
-import { PageAgent } from 'page-agent';
+import { runAgent, type AgentStep } from '../agent';
 
 export default defineContentScript({
   matches: ['<all_urls>'],
   runAt: 'document_end',
 
   main() {
-    console.log('🚀 Page Agent initializing with qwen3:8b...');
+    console.log('🚀 Local Page Agent injected');
 
-    const agent = new PageAgent({
-      baseURL: 'http://127.0.0.1:11434/v1',
-      model: 'qwen3:8b',
-      apiKey: 'ollama',
-      temperature: 0.7,
-      maxTokens: 2048,
-    });
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (msg.type !== 'RUN_PAGE_AGENT') return;
 
-    (window as any).__LOCAL_AGENT__ = agent;
+      const command: string = msg.command;
+      console.log('📨 Command received:', command);
 
-    console.log('✅ Page Agent ready');
+      const steps: AgentStep[] = [];
 
-    chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (response?: any) => void) => {
-      if (msg.type === 'RUN_PAGE_AGENT') {
-        console.log('📨 Received command:', msg.command);
+      runAgent(command, (step: AgentStep) => {
+        steps.push(step);
+        console.log(`[agent:${step.type}]`, step.message);
 
-        const agentInstance = (window as any).__LOCAL_AGENT__;
-        if (!agentInstance) {
-          sendResponse({ success: false, error: 'Agent not ready' });
-          return true;
-        }
+        // Send live progress updates to the side panel
+        chrome.runtime.sendMessage({ type: 'AGENT_STEP', step }).catch(() => {
+          // Side panel may not be listening — ignore
+        });
+      })
+        .then((finalMessage: string) => {
+          sendResponse({ success: true, result: finalMessage, steps });
+        })
+        .catch((err: Error) => {
+          console.error('❌ Agent error:', err);
+          sendResponse({ success: false, error: err.message, steps });
+        });
 
-        agentInstance.execute(msg.command)
-          .then((result: any) => {
-            console.log('✅ Success:', result);
-            sendResponse({ success: true, result: result?.message || 'Task completed' });
-          })
-          .catch((err: any) => {
-            console.error('❌ Agent error:', err);
-            sendResponse({ 
-              success: false, 
-              error: err.message?.includes('Failed to fetch') 
-                ? 'Cannot connect to Ollama. Make sure Ollama is running with: set OLLAMA_ORIGINS=chrome-extension://* && ollama serve'
-                : err.message || 'Unknown error' 
-            });
-          });
-
-        return true;
-      }
+      return true; // keep channel open for async response
     });
   },
 });
