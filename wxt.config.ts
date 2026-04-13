@@ -13,13 +13,14 @@ export default defineConfig({
       "http://127.0.0.1:11434/*",
       "http://localhost:11434/*"
     ],
+    side_panel: {
+      default_path: "sidepanel.html"
+    }
   },
   runner: {
     startUrls: ["https://example.com"],
   },
   vite: () => ({
-    plugins: [
-      tailwindcss(),
-    ],
+    plugins: [tailwindcss()],
   }),
 });

@@ -6,40 +6,42 @@ export default defineContentScript({
   runAt: 'document_end',
 
   main() {
-    console.log('🚀 Page Agent starting...');
+    console.log('🚀 Page Agent initializing with qwen3:8b...');
 
     const agent = new PageAgent({
       baseURL: 'http://127.0.0.1:11434/v1',
       model: 'qwen3:8b',
       apiKey: 'ollama',
       temperature: 0.7,
+      maxTokens: 2048,
     });
 
     (window as any).__LOCAL_AGENT__ = agent;
 
-    console.log('✅ Page Agent created with qwen3:8b');
+    console.log('✅ Page Agent ready');
 
     chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (response?: any) => void) => {
       if (msg.type === 'RUN_PAGE_AGENT') {
-        console.log('📨 Command received from sidebar:', msg.command);
+        console.log('📨 Received command:', msg.command);
 
         const agentInstance = (window as any).__LOCAL_AGENT__;
         if (!agentInstance) {
-          console.error('❌ Agent instance not found');
-          sendResponse({ success: false, error: 'Agent not initialized' });
+          sendResponse({ success: false, error: 'Agent not ready' });
           return true;
         }
 
         agentInstance.execute(msg.command)
           .then((result: any) => {
-            console.log('✅ Agent executed successfully:', result);
-            sendResponse({ success: true, result: result?.message || 'Done' });
+            console.log('✅ Success:', result);
+            sendResponse({ success: true, result: result?.message || 'Task completed' });
           })
           .catch((err: any) => {
-            console.error('❌ Page Agent failed:', err);
+            console.error('❌ Agent error:', err);
             sendResponse({ 
               success: false, 
-              error: err.message || 'Connection failed - check Ollama is running' 
+              error: err.message?.includes('Failed to fetch') 
+                ? 'Cannot connect to Ollama. Make sure Ollama is running with: set OLLAMA_ORIGINS=chrome-extension://* && ollama serve'
+                : err.message || 'Unknown error' 
             });
           });
 
